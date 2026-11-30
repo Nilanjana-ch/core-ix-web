@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Editor from "@monaco-editor/react";
 import PhaseTabs from "../components/PhaseTabs";
+import { tokenize, formatLexResult } from "../lib/compiler/lexer";
 
 const TEMPLATES = {
   c: `#include <stdio.h>\n\nint main() {\n    printf("Hello, C!\\n");\n    return 0;\n}\n`,
@@ -27,14 +28,16 @@ export default function Home() {
     setOutput("Running...");
 
     // Dummy data: porer step gulote real data diye replace korbo
-    setPhases({
-      lexical: "Token list ekhane ashbe",
-      syntax: "Parse tree ekhane ashbe",
-      semantic: "Symbol table ekhane ashbe",
-      tac: "Three Address Code ekhane ashbe",
-      optimize: "Optimized code ekhane ashbe",
-      codegen: "Generated code ekhane ashbe",
-    });
+    const lexResult = tokenize(code);
+
+setPhases({
+  lexical: formatLexResult(lexResult),
+  syntax: "Parse tree ekhane ashbe",
+  semantic: "Symbol table ekhane ashbe",
+  tac: "Three Address Code ekhane ashbe",
+  optimize: "Optimized code ekhane ashbe",
+  codegen: "Generated code ekhane ashbe",
+});
 
     try {
       const res = await fetch("/api/run", {
