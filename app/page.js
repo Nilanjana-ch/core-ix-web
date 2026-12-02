@@ -3,6 +3,7 @@ import { useState } from "react";
 import Editor from "@monaco-editor/react";
 import PhaseTabs from "../components/PhaseTabs";
 import { tokenize, formatLexResult } from "../lib/compiler/lexer";
+import { parse, formatSyntaxResult } from "../lib/compiler/parser";
 
 const TEMPLATES = {
   c: `#include <stdio.h>\n\nint main() {\n    printf("Hello, C!\\n");\n    return 0;\n}\n`,
@@ -30,9 +31,12 @@ export default function Home() {
     // Dummy data: porer step gulote real data diye replace korbo
     const lexResult = tokenize(code);
 
+const lexResult = tokenize(code);
+const parseResult = parse(lexResult.tokens);
+
 setPhases({
   lexical: formatLexResult(lexResult),
-  syntax: "Parse tree ekhane ashbe",
+  syntax: formatSyntaxResult(parseResult),
   semantic: "Symbol table ekhane ashbe",
   tac: "Three Address Code ekhane ashbe",
   optimize: "Optimized code ekhane ashbe",
