@@ -4,6 +4,7 @@ import Editor from "@monaco-editor/react";
 import PhaseTabs from "../components/PhaseTabs";
 import { tokenize, formatLexResult } from "../lib/compiler/lexer";
 import { parse, formatSyntaxResult } from "../lib/compiler/parser";
+import { analyze, formatSemanticResult } from "../lib/compiler/semantic";
 
 const TEMPLATES = {
   c: `#include <stdio.h>\n\nint main() {\n    printf("Hello, C!\\n");\n    return 0;\n}\n`,
@@ -30,14 +31,18 @@ export default function Home() {
 
     // Dummy data: porer step gulote real data diye replace korbo
     const lexResult = tokenize(code);
-
-const lexResult = tokenize(code);
 const parseResult = parse(lexResult.tokens);
+
+// lexical ba syntax error thakle semantic analysis cholbe na
+const hasFrontErrors = lexResult.errors.length > 0 || parseResult.errors.length > 0;
+const semResult = hasFrontErrors ? null : analyze(parseResult.ast, { language });
 
 setPhases({
   lexical: formatLexResult(lexResult),
   syntax: formatSyntaxResult(parseResult),
-  semantic: "Symbol table ekhane ashbe",
+  semantic: semResult
+    ? formatSemanticResult(semResult)
+    : "Semantic analysis skipped: fix the lexical/syntax errors first.",
   tac: "Three Address Code ekhane ashbe",
   optimize: "Optimized code ekhane ashbe",
   codegen: "Generated code ekhane ashbe",
