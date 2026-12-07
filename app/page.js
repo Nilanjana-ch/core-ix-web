@@ -22,7 +22,8 @@ export default function Home() {
   const [output, setOutput] = useState("");
   const [loading, setLoading] = useState(false);
   const [phases, setPhases] = useState(null);
-  const [statuses, setStatuses] = useState(null);
+  const [statuses, setStatuses] = useState(null)
+  const [results, setResults] = useState(null);
 
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
@@ -109,6 +110,14 @@ export default function Home() {
       optimize: optResult ? "ok" : "skipped",
       codegen: genResult ? "ok" : "skipped",
     });
+    setResults({
+      lex: lexResult,
+      parse: parseResult,
+      sem: semResult,
+      tac: tacResult,
+      opt: optResult,
+      gen: genResult,
+    });
 
     // editor-e error/warning mark
     showMarkers([
@@ -136,7 +145,7 @@ export default function Home() {
         setOutput(text.trim() || `(${d.status})`);
       }
     } catch {
-      setOutput("Request fail hoyeche");
+      setOutput("Request failed. Please check your connection and try again.");
     }
     setLoading(false);
   }
@@ -164,7 +173,7 @@ export default function Home() {
           </div>
         </div>
         <div style={{ fontSize: 12, color: "var(--muted)", border: "1px solid var(--border)", padding: "6px 12px", borderRadius: 999 }}>
-          ● Live
+          <span className="live-dot" />Live
         </div>
       </header>
 
@@ -185,7 +194,7 @@ export default function Home() {
           ))}
         </div>
         <button className="btn-run" onClick={run} disabled={loading}>
-          {loading ? "Running..." : "▶ Run"}
+          {loading ? (<><span className="spinner" /> Running...</>) : "▶ Run"}
         </button>
       </div>
 
@@ -220,7 +229,7 @@ export default function Home() {
             <textarea
               className="io-box"
               rows={5}
-              placeholder="Program-er input ekhane likho..."
+              placeholder="Enter program input here..."
               value={stdin}
               onChange={(e) => setStdin(e.target.value)}
             />
@@ -230,7 +239,7 @@ export default function Home() {
             <pre
               className={`out-box ${/error|fail/i.test(output) ? "err" : ""}`}
             >
-              {output || "Run dile output ekhane ashbe"}
+              {output || "Output will appear here after you run your code"}
             </pre>
           </div>
         </div>
@@ -239,10 +248,8 @@ export default function Home() {
       <div className="card" style={{ marginTop: 14 }}>
         <div className="card-title">Compiler Phases</div>
         <div style={{ padding: 12 }}>
-          <PhaseTabs phases={phases} statuses={statuses} />
-        </div>
+<PhaseTabs results={results} statuses={statuses} loading={loading} />        </div>
       </div>
     </main>
   );
-}
 }
