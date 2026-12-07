@@ -5,6 +5,8 @@ import PhaseTabs from "../components/PhaseTabs";
 import { tokenize, formatLexResult } from "../lib/compiler/lexer";
 import { parse, formatSyntaxResult } from "../lib/compiler/parser";
 import { analyze, formatSemanticResult } from "../lib/compiler/semantic";
+import { generateTAC, formatTACResult } from "../lib/compiler/tac";
+import { optimize, formatOptimizeResult } from "../lib/compiler/optimizer";
 
 const TEMPLATES = {
   c: `#include <stdio.h>\n\nint main() {\n    printf("Hello, C!\\n");\n    return 0;\n}\n`,
@@ -29,25 +31,37 @@ export default function Home() {
     setLoading(true);
     setOutput("Running...");
 
-    // Dummy data: porer step gulote real data diye replace korbo
+    // ---------- Compiler phases (real data) ----------
     const lexResult = tokenize(code);
-const parseResult = parse(lexResult.tokens);
+    const parseResult = parse(lexResult.tokens);
 
-// lexical ba syntax error thakle semantic analysis cholbe na
-const hasFrontErrors = lexResult.errors.length > 0 || parseResult.errors.length > 0;
-const semResult = hasFrontErrors ? null : analyze(parseResult.ast, { language });
+    const hasFrontErrors =
+      lexResult.errors.length > 0 || parseResult.errors.length > 0;
+    const semResult = hasFrontErrors
+      ? null
+      : analyze(parseResult.ast, { language });
 
-setPhases({
-  lexical: formatLexResult(lexResult),
-  syntax: formatSyntaxResult(parseResult),
-  semantic: semResult
-    ? formatSemanticResult(semResult)
-    : "Semantic analysis skipped: fix the lexical/syntax errors first.",
-  tac: "Three Address Code ekhane ashbe",
-  optimize: "Optimized code ekhane ashbe",
-  codegen: "Generated code ekhane ashbe",
-});
+    const hasErrors = !semResult || semResult.errors.length > 0;
+    const tacResult = hasErrors ? null : generateTAC(parseResult.ast);
 
+    const optResult = tacResult ? optimize(tacResult.code) : null;
+
+    setPhases({
+      lexical: formatLexResult(lexResult),
+      syntax: formatSyntaxResult(parseResult),
+      semantic: semResult
+        ? formatSemanticResult(semResult)
+        : "Semantic analysis skipped: fix the lexical/syntax errors first.",
+      tac: tacResult
+        ? formatTACResult(tacResult)
+        : "Intermediate code generation skipped: fix the errors in the previous phases first.",
+      optimize: optResult
+        ? formatOptimizeResult(tacResult.code, optResult)
+        : "Optimization skipped: fix the errors in the previous phases first.",
+      codegen: "Generated code ekhane ashbe",
+    });
+
+    // ---------- Real run (Judge0) ----------
     try {
       const res = await fetch("/api/run", {
         method: "POST",
