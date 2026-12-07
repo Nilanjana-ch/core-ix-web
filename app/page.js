@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import PhaseTabs from "../components/PhaseTabs";
 import { tokenize, formatLexResult } from "../lib/compiler/lexer";
@@ -15,6 +15,18 @@ const TEMPLATES = {
   java: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java!");\n    }\n}\n`,
 };
 
+const box = {
+  background: "#111",
+  color: "#0f0",
+  padding: 12,
+  margin: 0,
+  minHeight: 90,
+  maxHeight: 160,
+  overflow: "auto",
+  border: "1px solid #333",
+  whiteSpace: "pre-wrap",
+};
+
 export default function Home() {
   const [language, setLanguage] = useState("c");
   const [code, setCode] = useState(TEMPLATES.c);
@@ -22,29 +34,64 @@ export default function Home() {
   const [output, setOutput] = useState("");
   const [loading, setLoading] = useState(false);
   const [phases, setPhases] = useState(null);
+  const [statuses, setStatuses] = useState(null);
+
+  const editorRef = useRef(null);
+  const monacoRef = useRef(null);
+
+  function onMount(editor, monaco) {
+    editorRef.current = editor;
+    monacoRef.current = monaco;
+  }
+
+  // editor-e error/warning er line e lal/holud dag dei
+  function showMarkers(items) {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco) return;
+    const model = editor.getModel();
+    const lineCount = model.getLineCount();
+
+    const markers = items.map((it) => {
+      const line = Math.min(Math.max(it.line || 1, 1), lineCount);
+      const startColumn = it.col || 1;
+      return {
+        severity: it.severity === "warning" ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Error,
+        message: it.message,
+        startLineNumber: line,
+        endLineNumber: line,
+        startColumn: it.col ? startColumn : 1,
+        endColumn: it.col ? startColumn + 1 : model.getLineMaxColumn(line),
+      };
+    });
+    monaco.editor.setModelMarkers(model, "compiler", markers);
+  }
+
+  function clearMarkers() {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (editor && monaco) monaco.editor.setModelMarkers(editor.getModel(), "compiler", []);
+  }
 
   function changeLanguage(lang) {
     setLanguage(lang);
     setCode(TEMPLATES[lang]);
+    clearMarkers();
   }
 
   async function run() {
     setLoading(true);
     setOutput("Running...");
 
-    // ---------- Compiler phases (real data) ----------
+    // ---------- Compiler phases ----------
     const lexResult = tokenize(code);
     const parseResult = parse(lexResult.tokens);
 
-    const hasFrontErrors =
-      lexResult.errors.length > 0 || parseResult.errors.length > 0;
-    const semResult = hasFrontErrors
-      ? null
-      : analyze(parseResult.ast, { language });
+    const hasFrontErrors = lexResult.errors.length > 0 || parseResult.errors.length > 0;
+    const semResult = hasFrontErrors ? null : analyze(parseResult.ast, { language });
 
     const hasErrors = !semResult || semResult.errors.length > 0;
     const tacResult = hasErrors ? null : generateTAC(parseResult.ast);
-
     const optResult = tacResult ? optimize(tacResult.code) : null;
     const genResult = optResult ? generateCode(optResult.code) : null;
 
@@ -65,6 +112,25 @@ export default function Home() {
         : "Code generation skipped: fix the errors in the previous phases first.",
     });
 
+    setStatuses({
+      lexical: lexResult.errors.length ? "error" : "ok",
+      syntax: parseResult.errors.length ? "error" : "ok",
+      semantic: semResult
+        ? semResult.errors.length ? "error" : semResult.warnings.length ? "warn" : "ok"
+        : "skipped",
+      tac: tacResult ? "ok" : "skipped",
+      optimize: optResult ? "ok" : "skipped",
+      codegen: genResult ? "ok" : "skipped",
+    });
+
+    // editor-e error/warning mark
+    showMarkers([
+      ...lexResult.errors,
+      ...parseResult.errors,
+      ...(semResult ? semResult.errors : []),
+      ...(semResult ? semResult.warnings : []),
+    ]);
+
     // ---------- Real run (Judge0) ----------
     try {
       const res = await fetch("/api/run", {
@@ -73,8 +139,15 @@ export default function Home() {
         body: JSON.stringify({ language, code, stdin }),
       });
       const d = await res.json();
-      if (d.error) setOutput(d.error);
-      else setOutput(d.compileOutput || d.stderr || d.stdout || `(${d.status})`);
+      if (d.error) {
+        setOutput(d.error);
+      } else {
+        let text = d.compileOutput || d.stderr || d.stdout || "";
+        if (d.status && d.status.includes("NZEC") && !d.stderr) {
+          text += `\n(Program finished. main returned exit code ${d.exitCode})`;
+        }
+        setOutput(text.trim() || `(${d.status})`);
+      }
     } catch {
       setOutput("Request fail hoyeche");
     }
@@ -82,41 +155,62 @@ export default function Home() {
   }
 
   return (
-    <main style={{ padding: 16, fontFamily: "sans-serif" }}>
+    <main style={{ padding: 16, fontFamily: "sans-serif", maxWidth: 1100, margin: "0 auto" }}>
+      <h2 style={{ margin: "0 0 12px" }}>Mini Compiler IDE</h2>
+
       <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
         <select value={language} onChange={(e) => changeLanguage(e.target.value)}>
           <option value="c">C</option>
           <option value="cpp">C++</option>
           <option value="java">Java</option>
         </select>
-        <button onClick={run} disabled={loading}>
-          {loading ? "Running..." : "Run"}
+        <button
+          onClick={run}
+          disabled={loading}
+          style={{
+            padding: "6px 20px",
+            background: "#16a34a",
+            color: "#fff",
+            border: "none",
+            cursor: "pointer",
+            fontWeight: "bold",
+          }}
+        >
+          {loading ? "Running..." : "▶ Run"}
         </button>
       </div>
 
       <Editor
-        height="50vh"
+        height="45vh"
         language={language}
         theme="vs-dark"
         value={code}
-        onChange={(v) => setCode(v || "")}
+        onMount={onMount}
+        onChange={(v) => {
+          setCode(v || "");
+          clearMarkers();
+        }}
+        options={{ fontSize: 14, minimap: { enabled: false } }}
       />
 
-      <h4>Input (stdin)</h4>
-      <textarea
-        rows={3}
-        style={{ width: "100%" }}
-        value={stdin}
-        onChange={(e) => setStdin(e.target.value)}
-      />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+        <div>
+          <h4 style={{ margin: "0 0 4px" }}>Input (stdin)</h4>
+          <textarea
+            rows={5}
+            style={{ width: "100%", minHeight: 90, boxSizing: "border-box" }}
+            value={stdin}
+            onChange={(e) => setStdin(e.target.value)}
+          />
+        </div>
+        <div>
+          <h4 style={{ margin: "0 0 4px" }}>Output</h4>
+          <pre style={box}>{output}</pre>
+        </div>
+      </div>
 
-      <h4>Output</h4>
-      <pre style={{ background: "#111", color: "#0f0", padding: 12, minHeight: 80 }}>
-        {output}
-      </pre>
-
-      <h4>Compiler Phases</h4>
-      <PhaseTabs phases={phases} />
+      <h4 style={{ margin: "16px 0 4px" }}>Compiler Phases</h4>
+      <PhaseTabs phases={phases} statuses={statuses} />
     </main>
   );
 }

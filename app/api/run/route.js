@@ -28,7 +28,7 @@ export async function POST(req) {
       stderr: data.stderr,
       compileOutput: data.compile_output,
       status: data.status?.description,
-      time: data.time,
+      time: data.time,exitCode: data.exit_code,
     });
   } catch (e) {
     return Response.json({ error: "Judge0 server e connect kora gelo na" }, { status: 500 });
