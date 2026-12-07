@@ -15,18 +15,6 @@ const TEMPLATES = {
   java: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java!");\n    }\n}\n`,
 };
 
-const box = {
-  background: "#111",
-  color: "#0f0",
-  padding: 12,
-  margin: 0,
-  minHeight: 90,
-  maxHeight: 160,
-  overflow: "auto",
-  border: "1px solid #333",
-  whiteSpace: "pre-wrap",
-};
-
 export default function Home() {
   const [language, setLanguage] = useState("c");
   const [code, setCode] = useState(TEMPLATES.c);
@@ -153,8 +141,8 @@ export default function Home() {
     setLoading(false);
   }
 
-  return (
-    <main style={{ padding: 16, fontFamily: "sans-serif", maxWidth: 1100, margin: "0 auto" }}>
+    return (
+    <main style={{ padding: 16, maxWidth: 1280, margin: "0 auto" }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <div
@@ -180,59 +168,81 @@ export default function Home() {
         </div>
       </header>
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-        <select value={language} onChange={(e) => changeLanguage(e.target.value)}>
-          <option value="c">C</option>
-          <option value="cpp">C++</option>
-          <option value="java">Java</option>
-        </select>
-        <button
-          onClick={run}
-          disabled={loading}
-          style={{
-            padding: "6px 20px",
-            background: "#16a34a",
-            color: "#fff",
-            border: "none",
-            cursor: "pointer",
-            fontWeight: "bold",
-          }}
-        >
+      <div className="toolbar">
+        <div className="lang-pills">
+          {[
+            ["c", "C"],
+            ["cpp", "C++"],
+            ["java", "Java"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              className={`lang-pill ${language === id ? "active" : ""}`}
+              onClick={() => changeLanguage(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button className="btn-run" onClick={run} disabled={loading}>
           {loading ? "Running..." : "▶ Run"}
         </button>
       </div>
 
-      <Editor
-        height="45vh"
-        language={language}
-        theme="vs-dark"
-        value={code}
-        onMount={onMount}
-        onChange={(v) => {
-          setCode(v || "");
-          clearMarkers();
-        }}
-        options={{ fontSize: 14, minimap: { enabled: false } }}
-      />
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
-        <div>
-          <h4 style={{ margin: "0 0 4px" }}>Input (stdin)</h4>
-          <textarea
-            rows={5}
-            style={{ width: "100%", minHeight: 90, boxSizing: "border-box" }}
-            value={stdin}
-            onChange={(e) => setStdin(e.target.value)}
+      <div className="workspace">
+        <div className="card">
+          <div className="card-title">
+            main.{language === "cpp" ? "cpp" : language}
+          </div>
+          <Editor
+            height="52vh"
+            language={language}
+            theme="vs-dark"
+            value={code}
+            onMount={onMount}
+            onChange={(v) => {
+              setCode(v || "");
+              clearMarkers();
+            }}
+            options={{
+              fontSize: 14,
+              minimap: { enabled: false },
+              padding: { top: 12 },
+              scrollBeyondLastLine: false,
+              fontFamily: "var(--font-mono), monospace",
+            }}
           />
         </div>
-        <div>
-          <h4 style={{ margin: "0 0 4px" }}>Output</h4>
-          <pre style={box}>{output}</pre>
+
+        <div className="side">
+          <div className="card">
+            <div className="card-title">Input (stdin)</div>
+            <textarea
+              className="io-box"
+              rows={5}
+              placeholder="Program-er input ekhane likho..."
+              value={stdin}
+              onChange={(e) => setStdin(e.target.value)}
+            />
+          </div>
+          <div className="card" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <div className="card-title">Output</div>
+            <pre
+              className={`out-box ${/error|fail/i.test(output) ? "err" : ""}`}
+            >
+              {output || "Run dile output ekhane ashbe"}
+            </pre>
+          </div>
         </div>
       </div>
 
-      <h4 style={{ margin: "16px 0 4px" }}>Compiler Phases</h4>
-      <PhaseTabs phases={phases} statuses={statuses} />
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="card-title">Compiler Phases</div>
+        <div style={{ padding: 12 }}>
+          <PhaseTabs phases={phases} statuses={statuses} />
+        </div>
+      </div>
     </main>
   );
+}
 }
