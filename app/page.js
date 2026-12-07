@@ -7,6 +7,7 @@ import { parse, formatSyntaxResult } from "../lib/compiler/parser";
 import { analyze, formatSemanticResult } from "../lib/compiler/semantic";
 import { generateTAC, formatTACResult } from "../lib/compiler/tac";
 import { optimize, formatOptimizeResult } from "../lib/compiler/optimizer";
+import { generateCode, formatCodegenResult } from "../lib/compiler/codegen";
 
 const TEMPLATES = {
   c: `#include <stdio.h>\n\nint main() {\n    printf("Hello, C!\\n");\n    return 0;\n}\n`,
@@ -45,6 +46,7 @@ export default function Home() {
     const tacResult = hasErrors ? null : generateTAC(parseResult.ast);
 
     const optResult = tacResult ? optimize(tacResult.code) : null;
+    const genResult = optResult ? generateCode(optResult.code) : null;
 
     setPhases({
       lexical: formatLexResult(lexResult),
@@ -58,7 +60,9 @@ export default function Home() {
       optimize: optResult
         ? formatOptimizeResult(tacResult.code, optResult)
         : "Optimization skipped: fix the errors in the previous phases first.",
-      codegen: "Generated code ekhane ashbe",
+      codegen: genResult
+        ? formatCodegenResult(genResult)
+        : "Code generation skipped: fix the errors in the previous phases first.",
     });
 
     // ---------- Real run (Judge0) ----------
