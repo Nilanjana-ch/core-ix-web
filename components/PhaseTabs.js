@@ -70,31 +70,48 @@ function Banner({ ok, children }) {
 }
 
 function Pipeline({ active, setActive, statuses, loading }) {
+  const row1 = PHASES.slice(0, 3);
+  const row2 = PHASES.slice(3, 6);
+
+  const renderNode = (p, idx) => {
+    const st = statuses ? statuses[p.id] : "idle";
+    return (
+      <button
+        key={p.id}
+        className={`pipe-node ${st} ${active === p.id ? "active" : ""}`}
+        onClick={() => setActive(p.id)}
+      >
+        <span className="pipe-num">{st === "idle" ? idx + 1 : ICON[st]}</span>
+        <span className="pipe-text">
+          <span className="pipe-label">{p.label}</span>
+          <span className="pipe-sub">{p.sub}</span>
+        </span>
+      </button>
+    );
+  };
+
   return (
-    <div className={`pipe ${loading ? "running" : ""}`}>
-      {PHASES.map((p, i) => {
-        const st = statuses ? statuses[p.id] : "idle";
-        return (
-          <div className="pipe-item" key={p.id}>
-            <button
-              className={`pipe-node ${st} ${active === p.id ? "active" : ""}`}
-              onClick={() => setActive(p.id)}
-            >
-              <span className="pipe-num">{st === "idle" ? i + 1 : ICON[st]}</span>
-              <span className="pipe-text">
-                <span className="pipe-label">{p.label}</span>
-                <span className="pipe-sub">{p.sub}</span>
-              </span>
-            </button>
-            {i < PHASES.length - 1 && <span className={`pipe-link ${st}`} />}
+    <div className={`pipe-grid ${loading ? "running" : ""}`}>
+      <div className="pipe-row">
+        {row1.map((p, i) => (
+          <div className="pipe-cell" key={p.id}>
+            {renderNode(p, i)}
+            {i < 2 && <span className={`pipe-link ${statuses ? statuses[p.id] : "idle"}`} />}
           </div>
-        );
-      })}
+        ))}
+      </div>
+      <div className="pipe-row">
+        {row2.map((p, i) => (
+          <div className="pipe-cell" key={p.id}>
+            {renderNode(p, i + 3)}
+            {i < 2 && <span className={`pipe-link ${statuses ? statuses[p.id] : "idle"}`} />}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-// ---------- Part 4: lexical + semantic ----------
 function LexicalView({ r }) {
   const tokens = r.lex.tokens.filter((t) => t.type !== "EOF");
   return (
@@ -197,7 +214,6 @@ function SemanticView({ r }) {
   );
 }
 
-// ---------- Part 5: AST tree, code views, optimizer ----------
 const isNode = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.type === "string";
 
@@ -254,7 +270,7 @@ function SyntaxView({ r }) {
   const [ver, setVer] = useState(0);
   const set = (m) => {
     setMode(m);
-    setVer((v) => v + 1); // remount, jate open/close apply hoy
+    setVer((v) => v + 1);
   };
   if (r.parse.errors.length) {
     return (
@@ -391,12 +407,12 @@ function CodegenView({ r }) {
   );
 }
 
-// ---------- main component ----------
-export default function PhaseTabs({ results, statuses, loading }) {  const [active, setActive] = useState("lexical");
+export default function PhaseTabs({ results, statuses, loading }) {
+  const [active, setActive] = useState("lexical");
 
   let body;
   if (!results) {
-    body = <Empty>Click Run to see your code broken down into the 6 compiler phases.</Empty>;
+    body = <Empty>Click Run to inspect your code across all 6 compiler phases.</Empty>;
   } else if (active === "lexical") body = <LexicalView r={results} />;
   else if (active === "syntax") body = <SyntaxView r={results} />;
   else if (active === "semantic") body = <SemanticView r={results} />;
@@ -405,8 +421,9 @@ export default function PhaseTabs({ results, statuses, loading }) {  const [acti
   else body = <CodegenView r={results} />;
 
   return (
-    <div>
-<Pipeline active={active} setActive={setActive} statuses={statuses} loading={loading} />      <div className="phase-body" key={active}>
+    <div className="phase-container">
+      <Pipeline active={active} setActive={setActive} statuses={statuses} loading={loading} />
+      <div className="phase-body" key={active}>
         {body}
       </div>
     </div>

@@ -15,6 +15,12 @@ const TEMPLATES = {
   java: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java!");\n    }\n}\n`,
 };
 
+const COMPILER_BADGE = {
+  c: "C (GCC)",
+  cpp: "C++ (G++)",
+  java: "Java (OpenJDK)",
+};
+
 export default function Home() {
   const [language, setLanguage] = useState("c");
   const [code, setCode] = useState(TEMPLATES.c);
@@ -22,7 +28,7 @@ export default function Home() {
   const [output, setOutput] = useState("");
   const [loading, setLoading] = useState(false);
   const [phases, setPhases] = useState(null);
-  const [statuses, setStatuses] = useState(null)
+  const [statuses, setStatuses] = useState(null);
   const [results, setResults] = useState(null);
 
   const editorRef = useRef(null);
@@ -31,6 +37,20 @@ export default function Home() {
   function onMount(editor, monaco) {
     editorRef.current = editor;
     monacoRef.current = monaco;
+
+    monaco.editor.defineTheme("coreix-dark", {
+      base: "vs-dark",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#080c0f",
+        "editorGutter.background": "#080c0f",
+        "editorLineNumber.foreground": "#475569",
+        "editorLineNumber.activeForeground": "#94a3b8",
+        "editor.lineHighlightBackground": "#0f171e",
+      },
+    });
+    monaco.editor.setTheme("coreix-dark");
   }
 
   function showMarkers(items) {
@@ -71,7 +91,6 @@ export default function Home() {
     setLoading(true);
     setOutput("Running...");
 
-    // ---------- Compiler phases ----------
     const lexResult = tokenize(code);
     const parseResult = parse(lexResult.tokens);
 
@@ -110,6 +129,7 @@ export default function Home() {
       optimize: optResult ? "ok" : "skipped",
       codegen: genResult ? "ok" : "skipped",
     });
+
     setResults({
       lex: lexResult,
       parse: parseResult,
@@ -119,7 +139,6 @@ export default function Home() {
       gen: genResult,
     });
 
-    // editor-e error/warning mark
     showMarkers([
       ...lexResult.errors,
       ...parseResult.errors,
@@ -127,7 +146,6 @@ export default function Home() {
       ...(semResult ? semResult.warnings : []),
     ]);
 
-    // ---------- Real run (Judge0) ----------
     try {
       const res = await fetch("/api/run", {
         method: "POST",
@@ -150,30 +168,23 @@ export default function Home() {
     setLoading(false);
   }
 
-    return (
-    <main style={{ padding: 16, maxWidth: 1280, margin: "0 auto" }}>
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              width: 40, height: 40, borderRadius: 12,
-              background: "var(--grad)", display: "grid", placeItems: "center",
-              fontWeight: 800, color: "#07101c", fontSize: 18,
-              boxShadow: "0 6px 20px rgba(139,92,246,0.4)",
-            }}
-          >
-            {"</>"}
-          </div>
+  const hasOutError = /error|fail/i.test(output);
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-logo">{"</>"}</div>
           <div>
-            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.02em" }}>
-              Core<span style={{ background: "var(--grad)", WebkitBackgroundClip: "text", color: "transparent" }}>IX</span>
-              <span style={{ color: "var(--muted)", fontWeight: 500 }}> Compiler Lab</span>
+            <div className="brand-title">
+              CoreIX <span>Compiler Lab</span>
             </div>
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>C · C++ · Java &nbsp;|&nbsp; 6 compiler phases</div>
+            <div className="brand-sub">C · C++ · Java &nbsp;|&nbsp; 6 compiler phases</div>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: "var(--muted)", border: "1px solid var(--border)", padding: "6px 12px", borderRadius: 999 }}>
-          <span className="live-dot" />Live
+        <div className="live-badge">
+          <span className="live-dot" />
+          Live
         </div>
       </header>
 
@@ -194,61 +205,80 @@ export default function Home() {
           ))}
         </div>
         <button className="btn-run" onClick={run} disabled={loading}>
-          {loading ? (<><span className="spinner" /> Running...</>) : "▶ Run"}
+          {loading ? "Running..." : "▶ Run"}
         </button>
       </div>
 
-      <div className="workspace">
-        <div className="card">
+      <div className="main-grid">
+        <div className="card editor-card">
           <div className="card-title">
-            main.{language === "cpp" ? "cpp" : language}
+            <span>main.{language === "cpp" ? "cpp" : language}</span>
           </div>
-          <Editor
-            height="52vh"
-            language={language}
-            theme="vs-dark"
-            value={code}
-            onMount={onMount}
-            onChange={(v) => {
-              setCode(v || "");
-              clearMarkers();
-            }}
-            options={{
-              fontSize: 14,
-              minimap: { enabled: false },
-              padding: { top: 12 },
-              scrollBeyondLastLine: false,
-              fontFamily: "var(--font-mono), monospace",
-            }}
-          />
-        </div>
-
-        <div className="side">
-          <div className="card">
-            <div className="card-title">Input (stdin)</div>
-            <textarea
-              className="io-box"
-              rows={5}
-              placeholder="Enter program input here..."
-              value={stdin}
-              onChange={(e) => setStdin(e.target.value)}
+          <div className="editor-body">
+            <Editor
+              height="100%"
+              language={language}
+              theme="coreix-dark"
+              value={code}
+              onMount={onMount}
+              onChange={(v) => {
+                setCode(v || "");
+                clearMarkers();
+              }}
+              options={{
+                fontSize: 14,
+                minimap: { enabled: false },
+                padding: { top: 14 },
+                scrollBeyondLastLine: false,
+                fontFamily: "var(--font-mono), monospace",
+                renderLineHighlight: "line",
+              }}
             />
           </div>
-          <div className="card" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-            <div className="card-title">Output</div>
-            <pre
-              className={`out-box ${/error|fail/i.test(output) ? "err" : ""}`}
-            >
-              {output || "Output will appear here after you run your code"}
-            </pre>
+          <div className="editor-footer">
+            <span>Minimal editor telemetry</span>
+            <div className="editor-footer-right">
+              <span>UTF-8</span>
+              <span>{COMPILER_BADGE[language]}</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="card" style={{ marginTop: 14 }}>
-        <div className="card-title">Compiler Phases</div>
-        <div style={{ padding: 12 }}>
-<PhaseTabs results={results} statuses={statuses} loading={loading} />        </div>
+        <div className="right-column">
+          <div className="card phases-card">
+            <div className="card-title">
+              <span>Compiler Phases</span>
+            </div>
+            <div className="phases-body">
+              <PhaseTabs results={results} statuses={statuses} loading={loading} />
+            </div>
+          </div>
+
+          <div className="io-grid">
+            <div className="card">
+              <div className="card-title">
+                <span>Input (stdin)</span>
+              </div>
+              <textarea
+                className="io-box"
+                placeholder="Enter program input here..."
+                value={stdin}
+                onChange={(e) => setStdin(e.target.value)}
+              />
+            </div>
+
+            <div className="card">
+              <div className="card-title">
+                <span>Output</span>
+                <span className={`out-status-dot ${hasOutError ? "err" : ""}`} />
+              </div>
+              <pre className={`out-box ${hasOutError ? "err" : ""}`}>
+                {output || "Output will appear here after you run your code"}
+                {output && !loading && <span className="cursor-block" />}
+              </pre>
+            </div>
+          </div>
+        </div>
       </div>
     </main>
   );
