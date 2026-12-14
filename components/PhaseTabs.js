@@ -1,332 +1,172 @@
 "use client";
-import { useState } from "react";
-import { formatTAC } from "../lib/compiler/tac";
+import { useState, useEffect } from "react";
 
 const PHASES = [
-  { id: "lexical", label: "Lexical", sub: "tokens" },
-  { id: "syntax", label: "Syntax", sub: "AST" },
-  { id: "semantic", label: "Semantic", sub: "symbols" },
-  { id: "tac", label: "Intermediate", sub: "TAC" },
-  { id: "optimize", label: "Optimization", sub: "fold & prune" },
-  { id: "codegen", label: "Code Gen", sub: "assembly" },
+  { key: "tokens", label: "1. Lexical" },
+  { key: "parse", label: "2. Syntax" },
+  { key: "ast", label: "3. AST" },
+  { key: "symbols", label: "4. Symbol Table" },
+  { key: "semantic", label: "5. Semantic" },
+  { key: "tac", label: "6. TAC" },
+  { key: "optimize", label: "7. Optimization" },
+  { key: "assembly", label: "8. Assembly" },
 ];
 
-const ICON = { ok: "✓", error: "✗", warn: "!", skipped: "–" };
+const STAGES = [
+  { id: "lexical", label: "Lexical", sub: "tokens", keys: ["tokens"], okMsg: "No lexical errors." },
+  { id: "syntax", label: "Syntax", sub: "AST", keys: ["parse", "ast"], subs: ["Parse", "AST"], okMsg: "No syntax errors." },
+  { id: "semantic", label: "Semantic", sub: "symbols", keys: ["symbols", "semantic"], subs: ["Symbols", "Semantic"], okMsg: "No semantic errors." },
+  { id: "ir", label: "Intermediate", sub: "TAC", keys: ["tac"], okMsg: "Three-address code generated." },
+  { id: "opt", label: "Optimization", sub: "fold & prune", keys: ["optimize"], okMsg: "Optimization complete." },
+  { id: "gen", label: "Code Gen", sub: "assembly", keys: ["assembly"], okMsg: "Assembly generated." },
+];
 
-const CAT_COLOR = {
-  Keyword: "#a78bfa",
-  Identifier: "#22d3ee",
-  Number: "#fbbf24",
-  String: "#34d399",
-  Char: "#34d399",
-  Operator: "#f472b6",
-  Delimiter: "#8b95a7",
-  Preprocessor: "#fb923c",
-};
-
-const STAT_LABEL = {
-  folded: "Constant folding",
-  simplified: "Algebraic simplification",
-  propagated: "Propagation",
-  branches: "Constant branches",
-  unreachable: "Unreachable code",
-  jumps: "Redundant jumps",
-  labels: "Unused labels",
-  temps: "Dead temporaries",
-};
-
-function Empty({ children }) {
-  return (
-    <div className="empty">
-      <div className="empty-icon">⚙</div>
-      {children}
-    </div>
-  );
+function findErrorPhase(data) {
+  if (!data) return null;
+  if (typeof data.tokens === "string" && data.tokens.includes("Lexical error")) return "tokens";
+  if (typeof data.parse === "string" && data.parse.includes("Syntax error")) return "parse";
+  if (typeof data.semantic === "string" && data.semantic.includes("Semantic error")) return "semantic";
+  return null;
 }
 
-function Skipped() {
-  return <Empty>Skipped. Fix the errors in the earlier phases and run again.</Empty>;
+function getPhaseState(key, data, errorPhase) {
+  if (!data || !data[key]) return "idle";
+  if (errorPhase === key) return "error";
+  if (errorPhase) {
+    const errIdx = PHASES.findIndex((p) => p.key === errorPhase);
+    const curIdx = PHASES.findIndex((p) => p.key === key);
+    if (curIdx > errIdx) return "skipped";
+  }
+  return "pass";
 }
 
-function ErrorList({ items, kind }) {
-  if (!items.length) return null;
+function getStageState(stage, data, errorPhase) {
+  const states = stage.keys.map((k) => getPhaseState(k, data, errorPhase));
+  if (states.includes("error")) return "error";
+  if (states.every((s) => s === "idle")) return "idle";
+  if (states.includes("pass")) return "ok";
+  return "skipped";
+}
+
+const toText = (c) => (typeof c === "string" ? c : JSON.stringify(c, null, 2));
+const isErrLine = (t) =>
+  /error|invalid|failed|undeclared|mismatch/i.test(t) && !/^no\s/i.test(t.trim());
+
+function typeStyle(type = "") {
+  const t = String(type).toUpperCase();
+  let c = "#94a3b8";
+  if (t.includes("PREPROCESSOR")) c = "#fb923c";
+  else if (t.includes("KEYWORD")) c = "#a78bfa";
+  else if (t.includes("IDENTIFIER")) c = "#22d3ee";
+  else if (t.includes("STRING") || t.includes("CHAR")) c = "#6ee7b7";
+  else if (t.includes("INT") || t.includes("FLOAT") || t.includes("NUM")) c = "#fbbf24";
+  else if (t.includes("OPERATOR")) c = "#f472b6";
+  return { color: c, borderColor: `${c}66`, background: `${c}1a` };
+}
+
+function kindClass(kind = "") {
+  const k = String(kind).toLowerCase();
+  if (k.includes("func")) return "kind-function";
+  if (k.includes("param")) return "kind-parameter";
+  if (k.includes("class")) return "kind-class";
+  if (k.includes("macro")) return "kind-macro";
+  return "kind-variable";
+}
+
+function lineClass(line, mode) {
+  const t = line.trim();
+  if (t.startsWith(";") || t.startsWith("//")) return "c-comment";
+  if (/^[A-Za-z_]\w*:$/.test(t) && !/^L\d+:$/.test(t)) return "c-func";
+  if (t.endsWith(":") || t.startsWith(".") || t.startsWith("===")) return "c-label";
+  if (/^(jmp|je|jne|jg|jl|jge|jle|call|ret|goto|if)\b/i.test(t)) return "c-jump";
+  if ((mode === "tac" || mode === "opt") && /^(t\d+|[a-zA-Z_]\w*)\s*=/.test(t)) return "c-op";
+  return "";
+}
+
+function CodeBlock({ content, mode = "default" }) {
+  const lines = toText(content).split("\n").filter((l) => l.trim() !== "");
   return (
-    <div className={`msg-list ${kind}`}>
-      {items.map((e, i) => (
-        <div className="msg-row" key={i}>
-          <span className="msg-loc">
-            Line {e.line}
-            {e.col ? `:${e.col}` : ""}
+    <div className="code">
+      {lines.map((line, i) => (
+        <div className="code-row" key={i}>
+          <span className="code-no">{i + 1}</span>
+          <span
+            className={`code-txt ${lineClass(line, mode)}`}
+            style={isErrLine(line) ? { color: "var(--err)" } : undefined}
+          >
+            {line}
           </span>
-          <span>{e.message}</span>
         </div>
       ))}
     </div>
   );
 }
 
-function Banner({ ok, children }) {
-  return <div className={`banner ${ok ? "ok" : "err"}`}>{children}</div>;
-}
+function LexicalView({ content }) {
+  const text = toText(content);
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const rows = [];
+  let totalText = "";
 
-function Pipeline({ active, setActive, statuses, loading }) {
-  const row1 = PHASES.slice(0, 3);
-  const row2 = PHASES.slice(3, 6);
+  lines.forEach((line) => {
+    if (line.startsWith("LINE:COL")) return;
+    if (line.toLowerCase().startsWith("total tokens")) {
+      totalText = line.split(":")[1]?.trim() || "";
+      return;
+    }
+    if (line.toLowerCase().includes("error")) return;
+    const match = line.match(/^(\d+):(\d+)\s+(\S+)\s+(.+)$/);
+    if (match) rows.push({ line: match[1], col: match[2], type: match[3], lexeme: match[4] });
+  });
 
-  const renderNode = (p, idx) => {
-    const st = statuses ? statuses[p.id] : "idle";
-    return (
-      <button
-        key={p.id}
-        className={`pipe-node ${st} ${active === p.id ? "active" : ""}`}
-        onClick={() => setActive(p.id)}
-      >
-        <span className="pipe-num">{st === "idle" ? idx + 1 : ICON[st]}</span>
-        <span className="pipe-text">
-          <span className="pipe-label">{p.label}</span>
-          <span className="pipe-sub">{p.sub}</span>
-        </span>
-      </button>
-    );
-  };
+  if (rows.length === 0) return <CodeBlock content={text} />;
 
   return (
-    <div className={`pipe-grid ${loading ? "running" : ""}`}>
-      <div className="pipe-row">
-        {row1.map((p, i) => (
-          <div className="pipe-cell" key={p.id}>
-            {renderNode(p, i)}
-            {i < 2 && <span className={`pipe-link ${statuses ? statuses[p.id] : "idle"}`} />}
-          </div>
-        ))}
-      </div>
-      <div className="pipe-row">
-        {row2.map((p, i) => (
-          <div className="pipe-cell" key={p.id}>
-            {renderNode(p, i + 3)}
-            {i < 2 && <span className={`pipe-link ${statuses ? statuses[p.id] : "idle"}`} />}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function LexicalView({ r }) {
-  const tokens = r.lex.tokens.filter((t) => t.type !== "EOF");
-  return (
-    <div>
-      <Banner ok={r.lex.errors.length === 0}>
-        {r.lex.errors.length === 0
-          ? `${tokens.length} tokens, no lexical errors`
-          : `${r.lex.errors.length} lexical error(s)`}
-      </Banner>
-      <ErrorList items={r.lex.errors} kind="err" />
+    <>
       <div className="table-wrap">
         <table className="tbl">
           <thead>
             <tr>
-              <th>#</th>
+              <th style={{ width: 44 }}>#</th>
               <th>Line</th>
               <th>Col</th>
-              <th>Category</th>
               <th>Type</th>
               <th>Lexeme</th>
             </tr>
           </thead>
           <tbody>
-            {tokens.map((t, i) => (
+            {rows.map((r, i) => (
               <tr key={i}>
                 <td className="dim">{i + 1}</td>
-                <td>{t.line}</td>
-                <td>{t.col}</td>
+                <td style={{ fontWeight: 600 }}>{r.line}</td>
+                <td style={{ fontWeight: 600 }}>{r.col}</td>
                 <td>
-                  <span
-                    className="chip"
-                    style={{
-                      color: CAT_COLOR[t.category] || "#e5e9f0",
-                      borderColor: (CAT_COLOR[t.category] || "#8b95a7") + "66",
-                    }}
-                  >
-                    {t.category}
-                  </span>
+                  <span className="chip" style={typeStyle(r.type)}>{r.type}</span>
                 </td>
-                <td className="dim">{t.type}</td>
-                <td className="mono">{t.value}</td>
+                <td className="mono">{r.lexeme}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
-  );
-}
-
-function SemanticView({ r }) {
-  if (!r.sem) return <Skipped />;
-  const { errors, warnings, symbols } = r.sem;
-  return (
-    <div>
-      <Banner ok={errors.length === 0}>
-        {errors.length === 0
-          ? `No semantic errors${warnings.length ? `, ${warnings.length} warning(s)` : ""}`
-          : `${errors.length} semantic error(s), ${warnings.length} warning(s)`}
-      </Banner>
-      <ErrorList items={errors} kind="err" />
-      <ErrorList items={warnings} kind="warn" />
-      <div className="sub-title">Symbol Table ({symbols.length})</div>
-      <div className="table-wrap">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Kind</th>
-              <th>Type</th>
-              <th>Scope</th>
-              <th>Level</th>
-              <th>Line</th>
-            </tr>
-          </thead>
-          <tbody>
-            {symbols.length === 0 && (
-              <tr>
-                <td colSpan={6} className="dim">
-                  (no symbols declared)
-                </td>
-              </tr>
-            )}
-            {symbols.map((s, i) => (
-              <tr key={i}>
-                <td className="mono">{s.name}</td>
-                <td>
-                  <span className={`chip kind-${s.kind}`}>{s.kind}</span>
-                </td>
-                <td className="mono">{s.type}</td>
-                <td className="dim">{s.scope}</td>
-                <td>L{s.level}</td>
-                <td>{s.line}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="chips" style={{ marginTop: 8 }}>
+        <span className="stat big">{totalText || rows.length} tokens</span>
       </div>
-    </div>
-  );
-}
-
-const isNode = (v) =>
-  v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.type === "string";
-
-function AstNode({ node, label, depth, mode }) {
-  const simple = [];
-  const kids = [];
-  for (const [k, v] of Object.entries(node)) {
-    if (k === "type" || k === "line") continue;
-    if (isNode(v)) kids.push([k, v]);
-    else if (Array.isArray(v)) {
-      if (!v.length) continue;
-      if (v.every(isNode)) kids.push([k, v]);
-      else simple.push(`${k}: [${v.join(", ")}]`);
-    } else if (v !== null && v !== undefined) simple.push(`${k}: ${v}`);
-  }
-
-  const head = (
-    <>
-      {label && <span className="ast-key">{label}</span>}
-      <span className="ast-type">{node.type}</span>
-      {simple.length > 0 && <span className="ast-props">{simple.join(" · ")}</span>}
-      <span className="ast-line">L{node.line}</span>
     </>
   );
-
-  if (!kids.length) return <div className="ast-leaf">{head}</div>;
-
-  const open = mode === "all" ? true : mode === "none" ? false : depth < 3;
-  return (
-    <details className="ast-node" open={open}>
-      <summary>{head}</summary>
-      <div className="ast-children">
-        {kids.map(([k, v]) =>
-          Array.isArray(v) ? (
-            <div key={k}>
-              <div className="ast-group">
-                {k} [{v.length}]
-              </div>
-              {v.map((c, i) => (
-                <AstNode key={i} node={c} label="" depth={depth + 1} mode={mode} />
-              ))}
-            </div>
-          ) : (
-            <AstNode key={k} node={v} label={k + ": "} depth={depth + 1} mode={mode} />
-          )
-        )}
-      </div>
-    </details>
-  );
 }
 
-function SyntaxView({ r }) {
-  const [mode, setMode] = useState("default");
-  const [ver, setVer] = useState(0);
-  const set = (m) => {
-    setMode(m);
-    setVer((v) => v + 1);
-  };
-  if (r.parse.errors.length) {
-    return (
-      <div>
-        <Banner ok={false}>{r.parse.errors.length} syntax error(s). AST cannot be shown.</Banner>
-        <ErrorList items={r.parse.errors} kind="err" />
-      </div>
-    );
-  }
+function AstView({ content }) {
+  const lines = toText(content).split("\n").filter((l) => l.trim() !== "");
   return (
-    <div>
-      <div className="row-between">
-        <Banner ok>No syntax errors. Abstract Syntax Tree:</Banner>
-        <div className="mini-btns">
-          <button onClick={() => set("all")}>Expand all</button>
-          <button onClick={() => set("none")}>Collapse all</button>
-        </div>
-      </div>
-      <div className="ast" key={ver}>
-        <AstNode node={r.parse.ast} label="" depth={0} mode={mode} />
-      </div>
-    </div>
-  );
-}
-
-function lineClass(l) {
-  const t = l.trim();
-  if (t.startsWith(";")) return "c-comment";
-  if (/^[A-Za-z_]\w*:$/.test(t)) return "c-label";
-  if (/^(function|end function|class|end class)\b/.test(t)) return "c-func";
-  if (/^(goto|ifFalse|ifTrue|JMP|JE|JNE)\b/.test(t)) return "c-jump";
-  return "";
-}
-
-function CodeView({ lines, asm }) {
-  return (
-    <div className="code">
-      {lines.map((l, i) => {
-        const cls = lineClass(l);
-        let body = l || " ";
-        if (asm && !cls) {
-          const m = l.match(/^(\s*)([A-Z]+)(.*)$/);
-          if (m) {
-            body = (
-              <>
-                {m[1]}
-                <span className="c-op">{m[2]}</span>
-                {m[3]}
-              </>
-            );
-          }
-        }
+    <div className="ast">
+      {lines.map((line, i) => {
+        const spaces = (line.match(/^(\s*)/) || ["", ""])[1].length;
+        const clean = line.trim();
+        const isNode = clean.endsWith(":") || /^[A-Z][A-Za-z0-9_]+/.test(clean);
         return (
-          <div className="code-row" key={i}>
-            <span className="code-no">{i + 1}</span>
-            <span className={`code-txt ${cls}`}>{body}</span>
+          <div key={i} className="ast-leaf" style={{ paddingLeft: 15 + spaces * 8 }}>
+            <span className={isNode ? "ast-type" : undefined}>{clean}</span>
           </div>
         );
       })}
@@ -334,98 +174,293 @@ function CodeView({ lines, asm }) {
   );
 }
 
-function TacView({ r }) {
-  if (!r.tac) return <Skipped />;
-  const lines = r.tac.code.length ? formatTAC(r.tac.code).split("\n") : ["(no executable statements)"];
-  return (
-    <div>
-      <div className="chips">
-        <span className="stat">{r.tac.code.length} instructions</span>
-        <span className="stat">{r.tac.totalTemps} temporaries</span>
-        <span className="stat">{r.tac.labelCount} labels</span>
-      </div>
-      <CodeView lines={lines} />
-    </div>
+function SymbolsView({ content }) {
+  const text = toText(content);
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const dataLines = lines.filter(
+    (l) => !/^[-=]+$/.test(l) && !/^(name|symbol|identifier)\s+/i.test(l)
   );
+  const rows = dataLines
+    .map((l) => l.split(/\s{2,}|\t|\|/).map((c) => c.trim()).filter(Boolean))
+    .filter((cols) => cols.length >= 2 && cols.length <= 6);
+
+  if (rows.length >= 1 && !text.toLowerCase().includes("no symbols")) {
+    return (
+      <div className="table-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Kind</th>
+              {rows[0].length > 2 && <th>Scope / Info</th>}
+              {rows[0].length > 3 && <th>Line / Offset</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((cols, i) => (
+              <tr key={i}>
+                <td className="mono" style={{ fontWeight: 600 }}>{cols[0]}</td>
+                <td>
+                  <span className={`chip ${kindClass(cols[1])}`}>{cols[1]}</span>
+                </td>
+                {cols.length > 2 && <td className="dim">{cols[2]}</td>}
+                {cols.length > 3 && <td className="dim">{cols[3]}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return <CodeBlock content={text} />;
 }
 
-function OptView({ r }) {
-  if (!r.opt || !r.tac) return <Skipped />;
-  const before = r.tac.code;
-  const after = r.opt.code;
-  const applied = Object.entries(r.opt.stats).filter(([, v]) => v > 0);
-  const saved = before.length - after.length;
+function OptimizationView({ content }) {
+  if (typeof content === "string") return <CodeBlock content={content} mode="opt" />;
+
+  const opt = content || {};
+  const hasOpt = Array.isArray(opt.details) && opt.details.length > 0;
+
   return (
-    <div>
+    <>
       <div className="chips">
         <span className="stat big">
-          {before.length} → {after.length} instructions
-          {saved > 0 ? ` (−${saved})` : ""}
+          {opt.beforeCount ?? 0} → {opt.afterCount ?? 0} instructions
         </span>
-        {applied.length === 0 && <span className="stat">No optimization opportunity</span>}
-        {applied.map(([k, v]) => (
-          <span className="stat" key={k}>
-            {STAT_LABEL[k]}: {v}
-          </span>
-        ))}
+        <span className="stat">
+          {hasOpt ? `${opt.details.length} optimization(s)` : "No optimization opportunity"}
+        </span>
       </div>
+
       <div className="compare">
         <div>
           <div className="sub-title">Before</div>
-          <CodeView lines={before.length ? formatTAC(before).split("\n") : ["(empty)"]} />
+          <CodeBlock content={opt.before || ""} mode="tac" />
         </div>
         <div>
           <div className="sub-title">After</div>
-          <CodeView lines={after.length ? formatTAC(after).split("\n") : ["(empty)"]} />
+          <CodeBlock content={opt.after || ""} mode="opt" />
         </div>
       </div>
-    </div>
+
+      {hasOpt && (
+        <>
+          <div className="sub-title">Optimization Details</div>
+          <div className="code">
+            {opt.details.map((d, i) => (
+              <div className="code-row" key={i}>
+                <span className="code-no">{i + 1}</span>
+                <span className="code-txt" style={{ color: "var(--ok)" }}>{d}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
   );
 }
 
-function CodegenView({ r }) {
-  if (!r.gen) return <Skipped />;
-  const { lines, data, stats } = r.gen;
-  const all = [];
-  if (data.length) {
-    all.push("; ---- .data ----");
-    data.forEach((d) => all.push("    " + d));
-    all.push("");
-  }
-  all.push("; ---- .text ----");
-  lines.forEach((l) => all.push(l));
+function AssemblyView({ content }) {
+  const text = toText(content);
+  const lines = text.split("\n").filter((l) => l.trim() !== "");
+  const funcCount = lines.filter((l) => /^[a-zA-Z_]\w*:\s*$/.test(l.trim())).length;
+  const strCount = lines.filter((l) => /\.(?:string|ascii)|DB\s+"/i.test(l)).length;
+  const instCount = lines.filter((l) => {
+    const t = l.trim();
+    return t && !t.startsWith(";") && !t.startsWith(".") && !t.startsWith("===") && !t.endsWith(":");
+  }).length;
+
   return (
-    <div>
+    <>
       <div className="chips">
-        <span className="stat">{stats.instructions} assembly instructions</span>
-        <span className="stat">{stats.functions} function(s)</span>
-        <span className="stat">{stats.strings} string(s)</span>
-        <span className="stat dim">x86-style, demonstration only</span>
+        <span className="stat big">{instCount} assembly instructions</span>
+        <span className="stat">{funcCount} function(s)</span>
+        <span className="stat">{strCount} string(s)</span>
       </div>
-      <CodeView lines={all} asm />
-    </div>
+      <CodeBlock content={text} mode="asm" />
+    </>
   );
 }
 
-export default function PhaseTabs({ results, statuses, loading }) {
-  const [active, setActive] = useState("lexical");
+export default function PhaseTabs({ data, busy = false, onNotify }) {
+  const [active, setActive] = useState("tokens");
+  const [copied, setCopied] = useState(false);
+  const errorPhase = findErrorPhase(data);
 
-  let body;
-  if (!results) {
-    body = <Empty>Click Run to inspect your code across all 6 compiler phases.</Empty>;
-  } else if (active === "lexical") body = <LexicalView r={results} />;
-  else if (active === "syntax") body = <SyntaxView r={results} />;
-  else if (active === "semantic") body = <SemanticView r={results} />;
-  else if (active === "tac") body = <TacView r={results} />;
-  else if (active === "optimize") body = <OptView r={results} />;
-  else body = <CodegenView r={results} />;
+  useEffect(() => {
+    if (!data) return;
+    setActive(findErrorPhase(data) ?? "tokens");
+  }, [data]);
+
+  const content = data?.[active];
+  const activeLabel = PHASES.find((p) => p.key === active)?.label ?? "";
+  const activeStage = STAGES.find((s) => s.keys.includes(active)) || STAGES[0];
+  const activeStageState = getStageState(activeStage, data, errorPhase);
+
+  async function copyPhaseOutput() {
+    if (!content) return;
+    const raw = typeof content === "string" ? content : JSON.stringify(content, null, 2);
+    await navigator.clipboard.writeText(raw);
+    setCopied(true);
+    onNotify?.(`Copied ${activeLabel} output`);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  const errorLines =
+    errorPhase === active
+      ? toText(content)
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => l && isErrLine(l))
+      : [];
+
+  let banner = null;
+  if (busy) {
+    banner = <div className="banner ok">Running...</div>;
+  } else if (errorPhase === active) {
+    banner = <div className="banner err">{activeStage.label} error detected.</div>;
+  } else if (content && activeStageState === "ok") {
+    banner = <div className="banner ok">{activeStage.okMsg}</div>;
+  }
 
   return (
-    <div className="phase-container">
-      <Pipeline active={active} setActive={setActive} statuses={statuses} loading={loading} />
-      <div className="phase-body" key={active}>
-        {body}
+    <section className="card phases-card" aria-label="Compiler phases">
+      <div className="card-title">
+        <span>Compiler Phases</span>
+        {content && (
+          <button
+            type="button"
+            onClick={copyPhaseOutput}
+            title="Copy current phase output"
+            style={{
+              background: "none",
+              border: "none",
+              color: "#e2e8f0",
+              fontSize: 13.5,
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            {copied ? "✓ Copied" : "Copy"}
+          </button>
+        )}
       </div>
-    </div>
+
+      <div className="phases-body">
+        <div className="pipe-grid" role="tablist" aria-label="Compiler phases">
+          {[STAGES.slice(0, 3), STAGES.slice(3, 6)].map((row, r) => (
+            <div className="pipe-row" key={r}>
+              {row.map((s, i) => {
+                const idx = r * 3 + i;
+                const state = getStageState(s, data, errorPhase);
+                const isActive = s.id === activeStage.id;
+                const noOpt =
+                  s.id === "opt" &&
+                  content !== undefined &&
+                  data?.optimize &&
+                  typeof data.optimize === "object" &&
+                  !(Array.isArray(data.optimize.details) && data.optimize.details.length > 0);
+
+                let mark = idx + 1;
+                if (state === "ok" && !noOpt) mark = "✓";
+                else if (state === "error") mark = "!";
+
+                const cls = [
+                  "pipe-node",
+                  state === "ok" ? "ok" : state === "error" ? "error" : state === "skipped" ? "skipped" : "",
+                  isActive ? "active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+
+                return (
+                  <div className="pipe-cell" key={s.id}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={cls}
+                      onClick={() => setActive(s.keys.includes(active) ? active : s.keys[0])}
+                    >
+                      <span className="pipe-num">{mark}</span>
+                      <span className="pipe-text">
+                        <span className="pipe-label">{s.label}</span>
+                        <span className="pipe-sub">{s.sub}</span>
+                      </span>
+                    </button>
+                    {i < 2 && (
+                      <span
+                        className={`pipe-link ${state === "ok" ? "ok" : state === "error" ? "error" : ""}`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+
+        {banner}
+
+        {errorLines.length > 0 && (
+          <div className="msg-list err">
+            {errorLines.map((l, i) => (
+              <div className="msg-row" key={i}>
+                <span className="msg-loc">{(l.match(/\d+:\d+/) || ["—"])[0]}</span>
+                <span>{l}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="phase-body" key={active} role="tabpanel" aria-label={activeLabel}>
+          {!content ? (
+            <div className="empty">
+              <div className="empty-icon">▶</div>
+              No output yet. Click <strong>Run</strong> (Ctrl + Enter).
+            </div>
+          ) : (
+            <>
+              {activeStage.subs && (
+                <div className="mini-btns">
+                  {activeStage.keys.map((k, i) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setActive(k)}
+                      style={
+                        active === k
+                          ? { color: "var(--accent)", borderColor: "var(--accent-border)" }
+                          : undefined
+                      }
+                    >
+                      {activeStage.subs[i]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {active === "tokens" ? (
+                <LexicalView content={content} />
+              ) : active === "parse" ? (
+                <CodeBlock content={content} />
+              ) : active === "ast" ? (
+                <AstView content={content} />
+              ) : active === "symbols" ? (
+                <SymbolsView content={content} />
+              ) : active === "semantic" ? (
+                <CodeBlock content={content} />
+              ) : active === "tac" ? (
+                <CodeBlock content={content} mode="tac" />
+              ) : active === "optimize" ? (
+                <OptimizationView content={content} />
+              ) : (
+                <AssemblyView content={content} />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
